@@ -1,0 +1,1001 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
+<title>待办清单</title>
+<meta name="theme-color" content="#0078D4" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+<meta name="apple-mobile-web-app-title" content="待办" />
+<link rel="manifest" href="./manifest.json" />
+<link rel="apple-touch-icon" href="./icons/icon-192.png" />
+<style>
+  :root {
+    --primary: #0078D4;
+    --primary-hover: #106EBE;
+    --primary-light: #DEECF9;
+    --bg: #F3F3F3;
+    --card: #FFFFFF;
+    --text: #201F1E;
+    --text-secondary: #605E5C;
+    --text-tertiary: #8A8886;
+    --border: #EDEBE9;
+    --danger: #D13438;
+    --shadow: 0 1px 2px rgba(0,0,0,0.06), 0 1px 3px rgba(0,0,0,0.04);
+    --shadow-lg: 0 4px 12px rgba(0,0,0,0.12);
+    --radius: 8px;
+    --sidebar-w: 240px;
+    --cat-学习: #0078D4;
+    --cat-生活: #107C10;
+    --cat-运动: #CA5010;
+    --cat-其他: #8A8886;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 15px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    /* 底部给固定添加栏留位 */
+    padding-bottom: calc(140px + env(safe-area-inset-bottom));
+  }
+  button { font-family: inherit; cursor: pointer; border: none; background: none; color: inherit; }
+  input, select { font-family: inherit; font-size: 16px; } /* 防 iOS 聚焦放大 */
+
+  #app { min-height: 100vh; display: flex; flex-direction: column; }
+
+  /* ============ 侧边栏（桌面端常驻 / 移动端抽屉） ============ */
+  .sidebar {
+    background: var(--card);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+  }
+  .brand {
+    padding: 18px 20px;
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--primary);
+    border-bottom: 1px solid var(--border);
+  }
+  .nav { padding: 12px 8px; display: flex; flex-direction: column; gap: 2px; }
+  .nav-item {
+    text-align: left;
+    padding: 10px 14px;
+    border-radius: var(--radius);
+    font-size: 15px;
+    color: var(--text);
+    transition: background .15s;
+  }
+  .nav-item:hover { background: var(--bg); }
+  .nav-item.active { background: var(--primary-light); color: var(--primary); font-weight: 600; }
+  .spacer { flex: 1; }
+  .account-area { padding: 12px; border-top: 1px solid var(--border); }
+  .account-btn {
+    width: 100%;
+    padding: 10px;
+    border-radius: var(--radius);
+    background: var(--bg);
+    font-size: 14px;
+    color: var(--text-secondary);
+  }
+  .account-btn:hover { background: var(--border); }
+
+  /* 移动端默认隐藏侧边栏，桌面端显示 */
+  .sidebar { display: none; }
+  .overlay {
+    display: none;
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.4);
+    z-index: 40;
+  }
+  .overlay.show { display: block; }
+
+  /* ============ 主区域 ============ */
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .topbar {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; gap: 8px;
+    padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+    background: var(--bg);
+  }
+  .view-title { font-size: 20px; font-weight: 600; flex: 1; }
+  .topbar-actions { display: flex; gap: 4px; }
+  .icon-btn {
+    width: 38px; height: 38px;
+    display: inline-flex; align-items: center; justify-content: center;
+    border-radius: 50%;
+    font-size: 18px;
+    color: var(--text-secondary);
+  }
+  .icon-btn:hover { background: var(--border); }
+  .menu-btn { display: inline-flex; }
+
+  /* 移动端视图 tab */
+  .tabs {
+    display: flex; gap: 4px;
+    padding: 0 12px 8px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .tab {
+    padding: 7px 16px;
+    border-radius: 999px;
+    font-size: 14px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    background: var(--card);
+    box-shadow: var(--shadow);
+  }
+  .tab.active { background: var(--primary); color: #fff; }
+
+  .sync-tip {
+    margin: 0 14px 8px;
+    padding: 8px 12px;
+    background: var(--primary-light);
+    color: var(--primary);
+    border-radius: var(--radius);
+    font-size: 13px;
+  }
+  .sync-tip.hidden { display: none; }
+  .sync-tip.error { background: #FDE7E9; color: var(--danger); }
+  .sync-tip.ok { background: #DFF6DD; color: #107C10; }
+
+  /* ============ 任务列表 ============ */
+  .task-list { padding: 4px 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+  .group-title {
+    font-size: 13px;
+    color: var(--text-tertiary);
+    font-weight: 600;
+    padding: 12px 4px 4px;
+  }
+  .task-item {
+    background: var(--card);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 12px 10px 12px 12px;
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: start;
+    gap: 10px;
+  }
+  .checkbox {
+    width: 22px; height: 22px;
+    border-radius: 50%;
+    border: 2px solid var(--text-tertiary);
+    flex-shrink: 0;
+    margin-top: 1px;
+    display: inline-flex; align-items: center; justify-content: center;
+    transition: all .15s;
+  }
+  .checkbox:hover { border-color: var(--primary); }
+  .task-item.done .checkbox { background: var(--primary); border-color: var(--primary); }
+  .task-item.done .checkbox::after {
+    content: ""; width: 10px; height: 6px;
+    border-left: 2px solid #fff; border-bottom: 2px solid #fff;
+    transform: rotate(-45deg) translate(1px, -1px);
+  }
+  .task-main { min-width: 0; cursor: pointer; }
+  .task-title { font-size: 15px; color: var(--text); word-break: break-word; }
+  .task-item.done .task-title { text-decoration: line-through; color: var(--text-tertiary); }
+  .task-meta {
+    margin-top: 3px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  }
+  .cat-tag {
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--cat-bg, #EDEBE9);
+    color: var(--cat-color, var(--text-secondary));
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .delete-btn {
+    font-size: 13px;
+    color: var(--text-tertiary);
+    padding: 4px 6px;
+    border-radius: 4px;
+  }
+  .delete-btn:hover { color: var(--danger); background: #FDE7E9; }
+
+  /* 编辑面板 */
+  .task-edit {
+    grid-column: 1 / -1;
+    display: none;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+    margin-top: 6px;
+  }
+  .task-item.expanded .task-edit { display: flex; }
+  .edit-row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .edit-row input, .edit-row select {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 8px;
+    background: #fff;
+    color: var(--text);
+  }
+  .edit-row input[type="text"] { flex: 1; min-width: 160px; }
+  .edit-actions { display: flex; gap: 8px; justify-content: flex-end; }
+  .btn {
+    padding: 7px 14px;
+    border-radius: 6px;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .btn-primary { background: var(--primary); color: #fff; }
+  .btn-primary:hover { background: var(--primary-hover); }
+  .btn-ghost { background: var(--bg); color: var(--text-secondary); }
+  .btn-ghost:hover { background: var(--border); }
+  .btn-danger { background: #FDE7E9; color: var(--danger); }
+  .btn-danger:hover { background: #FBD4D8; }
+
+  .empty-state {
+    text-align: center;
+    color: var(--text-tertiary);
+    padding: 60px 20px;
+    font-size: 14px;
+  }
+
+  /* ============ 底部添加栏 ============ */
+  .add-bar {
+    position: fixed;
+    left: 0; right: 0;
+    bottom: 0;
+    background: var(--card);
+    border-top: 1px solid var(--border);
+    box-shadow: 0 -2px 8px rgba(0,0,0,0.05);
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+    z-index: 20;
+  }
+  .add-row { display: flex; align-items: center; gap: 8px; }
+  .add-row input {
+    flex: 1;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 10px 16px;
+    background: var(--bg);
+    color: var(--text);
+    outline: none;
+  }
+  .add-row input:focus { border-color: var(--primary); background: #fff; }
+  .add-panel {
+    display: flex; gap: 8px; flex-wrap: wrap;
+    margin-top: 10px;
+  }
+  .add-panel[hidden] { display: none; }
+  .add-panel input, .add-panel select {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 7px 8px;
+    background: #fff;
+    color: var(--text);
+  }
+
+  /* ============ 模态框 ============ */
+  .modal {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.45);
+    display: flex; align-items: center; justify-content: center;
+    padding: 20px;
+    z-index: 50;
+  }
+  .modal[hidden] { display: none; }
+  .modal-card {
+    background: var(--card);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-lg);
+    width: 100%;
+    max-width: 360px;
+    padding: 20px;
+  }
+  .modal-title { font-size: 17px; font-weight: 600; margin-bottom: 14px; }
+  .modal-tabs { display: flex; gap: 6px; margin-bottom: 14px; }
+  .modal-tab {
+    flex: 1; padding: 8px; border-radius: 6px;
+    background: var(--bg); font-size: 14px; color: var(--text-secondary);
+  }
+  .modal-tab.active { background: var(--primary); color: #fff; }
+  .form-field { margin-bottom: 12px; }
+  .form-field label { display: block; font-size: 13px; color: var(--text-secondary); margin-bottom: 4px; }
+  .form-field input {
+    width: 100%;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 9px 10px;
+    background: #fff;
+    color: var(--text);
+    outline: none;
+  }
+  .form-field input:focus { border-color: var(--primary); }
+  .form-error { color: var(--danger); font-size: 13px; margin: 8px 0; min-height: 16px; }
+  .form-success { color: #107C10; font-size: 13px; margin: 8px 0; }
+  .logged-in-info {
+    font-size: 14px; color: var(--text-secondary); margin-bottom: 14px;
+    word-break: break-all;
+  }
+  .modal-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+  .modal-actions .btn { flex: 1; }
+
+  /* ============ 桌面端布局 (>=768px) ============ */
+  @media (min-width: 768px) {
+    body { padding-bottom: calc(90px + env(safe-area-inset-bottom)); }
+    #app { flex-direction: row; }
+    .sidebar {
+      display: flex;
+      width: var(--sidebar-w);
+      height: 100vh;
+      position: sticky; top: 0;
+    }
+    .menu-btn { display: none; }
+    .tabs { display: none; }
+    .topbar { padding: 16px 24px 8px; }
+    .view-title { font-size: 22px; }
+    .task-list { padding: 8px 24px 20px; max-width: 720px; }
+    .add-bar { left: var(--sidebar-w); }
+    .sync-tip { margin: 0 24px 10px; max-width: 720px; }
+  }
+  @media (max-width: 767px) {
+    .sidebar {
+      position: fixed; top: 0; left: 0; bottom: 0;
+      width: 78%; max-width: 280px;
+      z-index: 45;
+      transform: translateX(-100%);
+      transition: transform .25s ease;
+      display: flex;
+    }
+    .sidebar.open { transform: translateX(0); display: flex; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- 侧边栏 -->
+  <aside id="sidebar" class="sidebar">
+    <div class="brand">待办清单</div>
+    <nav class="nav" id="sideNav">
+      <button class="nav-item active" data-view="today">今日</button>
+      <button class="nav-item" data-view="week">本周</button>
+      <button class="nav-item" data-view="month">本月</button>
+      <button class="nav-item" data-view="all">全部</button>
+    </nav>
+    <div class="spacer"></div>
+    <div class="account-area">
+      <button id="accountBtnSide" class="account-btn">未登录 · 点击登录</button>
+    </div>
+  </aside>
+  <div class="overlay" id="overlay"></div>
+
+  <!-- 主区域 -->
+  <main class="main">
+    <header class="topbar">
+      <button class="icon-btn menu-btn" id="menuBtn" aria-label="菜单">☰</button>
+      <h1 class="view-title" id="viewTitle">今日</h1>
+      <div class="topbar-actions">
+        <button class="icon-btn" id="refreshBtn" title="刷新同步">⟳</button>
+        <button class="icon-btn" id="accountBtnTop" title="账号">👤</button>
+      </div>
+    </header>
+
+    <nav class="tabs" id="tabs">
+      <button class="tab active" data-view="today">今日</button>
+      <button class="tab" data-view="week">本周</button>
+      <button class="tab" data-view="month">本月</button>
+      <button class="tab" data-view="all">全部</button>
+    </nav>
+
+    <div class="sync-tip" id="syncTip">登录后可多设备同步</div>
+
+    <div class="task-list" id="taskList"></div>
+    <div class="empty-state" id="emptyState" hidden>这里空空如也，点击下方添加你的第一个任务 ✨</div>
+  </main>
+
+  <!-- 底部添加栏 -->
+  <div class="add-bar">
+    <div class="add-row">
+      <button class="icon-btn" id="expandAddBtn" title="展开更多选项" aria-label="展开">+</button>
+      <input type="text" id="addInput" placeholder="添加任务，回车保存" maxlength="200" autocomplete="off" />
+    </div>
+    <div class="add-panel" id="addPanel" hidden>
+      <input type="date" id="addDate" />
+      <input type="time" id="addStart" />
+      <input type="time" id="addEnd" />
+      <select id="addCategory">
+        <option value="其他">其他</option>
+        <option value="学习">学习</option>
+        <option value="生活">生活</option>
+        <option value="运动">运动</option>
+      </select>
+    </div>
+  </div>
+
+  <!-- 账号模态 -->
+  <div class="modal" id="accountModal" hidden>
+    <div class="modal-card">
+      <div class="modal-title" id="authTitle">账号</div>
+      <div id="authLoggedOut">
+        <div class="modal-tabs">
+          <button class="modal-tab active" data-mode="login">登录</button>
+          <button class="modal-tab" data-mode="signup">注册</button>
+        </div>
+        <div class="form-field">
+          <label>邮箱</label>
+          <input type="email" id="authEmail" autocomplete="email" />
+        </div>
+        <div class="form-field">
+          <label>密码</label>
+          <input type="password" id="authPassword" autocomplete="current-password" />
+        </div>
+        <div class="form-error" id="authError"></div>
+        <div class="form-success" id="authSuccess"></div>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" id="authCancelBtn">取消</button>
+          <button class="btn btn-primary" id="authSubmitBtn">登录</button>
+        </div>
+      </div>
+      <div id="authLoggedIn" hidden>
+        <div class="logged-in-info" id="loggedInEmail"></div>
+        <div class="form-error" id="authError2"></div>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" id="authCloseBtn">关闭</button>
+          <button class="btn btn-danger" id="authLogoutBtn">退出登录</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Supabase JS (UMD)，暴露全局 window.supabase -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script>
+/* =========================================================
+ *  ↓↓↓ 请替换为你自己的 Supabase 项目信息 ↓↓↓
+ * =======================================================*/
+const SUPABASE_URL = "https://csimhrsnyreboadaijpy.supabase.coase";
+const SUPABASE_ANON_KEY = "sb_publishable_E6mMcmk-ePWcGYBHXwm5lA_x5HFlhtK";
+/* 部署到 GitHub Pages 后，站点根地址（用于邮箱确认回跳）。
+ * 留空则自动用当前页面地址推导（推荐）。
+ * 如需手动指定，写形如 "https://用户名.github.io/仓库名" 的值。*/
+const SITE_URL = "";
+
+/* ===================== 常量与状态 ===================== */
+const STORAGE_KEY = "fission_tasks";
+const VIEWS = { today: "今日", week: "本周", month: "本月", all: "全部" };
+const CATEGORIES = ["学习", "生活", "运动", "其他"];
+const CAT_COLORS = {
+  "学习": { color: "#0078D4", bg: "#DEECF9" },
+  "生活": { color: "#107C10", bg: "#DFF6DD" },
+  "运动": { color: "#CA5010", bg: "#FFF4CE" },
+  "其他": { color: "#8A8886", bg: "#EDEBE9" },
+};
+
+let tasks = [];            // 内存任务列表
+let currentView = "today"; // 当前视图
+let currentUser = null;    // 登录用户
+let authMode = "login";    // login | signup
+let sb = null;             // supabase 客户端
+
+/* ===================== 工具函数 ===================== */
+function genId() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
+    const r = Math.random() * 16 | 0;
+    return (c === "x" ? r : (r & 0x3 | 0x8)).toString(16);
+  });
+}
+function pad(n) { return String(n).padStart(2, "0"); }
+function toDateStr(d) { return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+function todayStr() { return toDateStr(new Date()); }
+function weekRange() {
+  const d = new Date();
+  const dow = d.getDay() || 7; // 周日 => 7
+  const monday = new Date(d);
+  monday.setDate(d.getDate() - dow + 1);
+  const sunday = new Date(monday);
+  sunday.setDate(monday.getDate() + 6);
+  return { start: toDateStr(monday), end: toDateStr(sunday) };
+}
+function monthRange() {
+  const d = new Date();
+  const start = new Date(d.getFullYear(), d.getMonth(), 1);
+  const end = new Date(d.getFullYear(), d.getMonth() + 1, 0);
+  return { start: toDateStr(start), end: toDateStr(end) };
+}
+function prettyDate(s) {
+  const t = todayStr();
+  const yest = toDateStr(new Date(Date.now() - 86400000));
+  if (s === t) return "今天";
+  if (s === yest) return "昨天";
+  const [y, m, d] = s.split("-");
+  const now = new Date();
+  if (Number(y) === now.getFullYear()) return `${m}-${d}`;
+  return s;
+}
+function fmtTime(t) { return t || ""; }
+function getSiteUrl() {
+  if (SITE_URL) return SITE_URL.replace(/\/+$/, "");
+  return (location.origin + location.pathname).replace(/index\.html$/i, "").replace(/\/+$/, "");
+}
+/* 创建 DOM 元素的小工具：el('div', {class:'x'}, [child, 'text']) */
+function el(tag, attrs, children) {
+  const e = document.createElement(tag);
+  if (attrs) for (const k in attrs) {
+    if (k === "class") e.className = attrs[k];
+    else if (k === "dataset") for (const dk in attrs[k]) e.dataset[dk] = attrs[k][dk];
+    else if (k.startsWith("on") && typeof attrs[k] === "function") e.addEventListener(k.slice(2), attrs[k]);
+    else e.setAttribute(k, attrs[k]);
+  }
+  if (children) {
+    (Array.isArray(children) ? children : [children]).forEach(c => {
+      if (c == null) return;
+      e.appendChild(typeof c === "string" || typeof c === "number" ? document.createTextNode(c) : c);
+    });
+  }
+  return e;
+}
+
+/* ===================== 本地存储 ===================== */
+function loadLocal() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    tasks = raw ? JSON.parse(raw) : [];
+  } catch (e) { tasks = []; }
+}
+function saveLocal() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks)); } catch (e) {}
+}
+
+/* ===================== 过滤与分组 ===================== */
+function filterTasks(view) {
+  if (view === "today") return tasks.filter(t => t.date === todayStr());
+  if (view === "week") { const r = weekRange(); return tasks.filter(t => t.date >= r.start && t.date <= r.end); }
+  if (view === "month") { const r = monthRange(); return tasks.filter(t => t.date >= r.start && t.date <= r.end); }
+  return tasks.slice();
+}
+function groupAndSort(list) {
+  const groups = {};
+  list.forEach(t => { (groups[t.date] = groups[t.date] || []).push(t); });
+  return Object.keys(groups).sort().map(date => ({
+    date,
+    items: groups[date].sort((a, b) => {
+      const da = a.done ? 1 : 0, db = b.done ? 1 : 0;
+      if (da !== db) return da - db; // 未完成在前
+      return (a.start_time || "").localeCompare(b.start_time || "");
+    })
+  }));
+}
+
+/* ===================== 渲染 ===================== */
+function render() {
+  document.getElementById("viewTitle").textContent = VIEWS[currentView];
+  document.querySelectorAll("[data-view]").forEach(b => {
+    b.classList.toggle("active", b.dataset.view === currentView);
+  });
+
+  const list = document.getElementById("taskList");
+  const empty = document.getElementById("emptyState");
+  list.innerHTML = "";
+
+  const filtered = filterTasks(currentView);
+  if (filtered.length === 0) {
+    empty.hidden = false;
+    return;
+  }
+  empty.hidden = true;
+
+  groupAndSort(filtered).forEach(group => {
+    list.appendChild(el("div", { class: "group-title" }, prettyDate(group.date)));
+    group.items.forEach(t => list.appendChild(renderTaskItem(t)));
+  });
+}
+
+function renderTaskItem(t) {
+  const cat = CAT_COLORS[t.category] || CAT_COLORS["其他"];
+  const metaParts = [];
+  metaParts.push(prettyDate(t.date));
+  if (t.start_time || t.end_time) {
+    const seg = [fmtTime(t.start_time), fmtTime(t.end_time)].filter(Boolean).join(" - ");
+    if (seg) metaParts.push(seg);
+  }
+
+  const item = el("div", {
+    class: "task-item" + (t.done ? " done" : ""),
+    dataset: { id: t.id }
+  });
+
+  // 勾选框
+  const cb = el("button", {
+    class: "checkbox",
+    "aria-label": t.done ? "标记为未完成" : "标记为完成",
+    onclick: (ev) => { ev.stopPropagation(); toggleDone(t.id); }
+  });
+  item.appendChild(cb);
+
+  // 主内容
+  const main = el("div", { class: "task-main", onclick: () => toggleExpand(t.id) });
+  main.appendChild(el("div", { class: "task-title" }, t.title));
+  const meta = el("div", { class: "task-meta" }, metaParts.join("  ·  "));
+  meta.appendChild(el("span", {
+    class: "cat-tag",
+    style: `color:${cat.color};background:${cat.bg}`
+  }, t.category || "其他"));
+  main.appendChild(meta);
+  item.appendChild(main);
+
+  // 删除按钮
+  item.appendChild(el("button", {
+    class: "delete-btn",
+    "aria-label": "删除",
+    onclick: (ev) => { ev.stopPropagation(); deleteTask(t.id); }
+  }, "删除"));
+
+  // 编辑面板
+  item.appendChild(buildEditPanel(t));
+  return item;
+}
+
+function buildEditPanel(t) {
+  const panel = el("div", { class: "task-edit" });
+
+  const titleInput = el("input", { type: "text", value: t.title, maxlength: "200" });
+  const dateInput = el("input", { type: "date", value: t.date });
+  const startInput = el("input", { type: "time", value: t.start_time || "" });
+  const endInput = el("input", { type: "time", value: t.end_time || "" });
+  const catSelect = el("select");
+  CATEGORIES.forEach(c => {
+    const opt = el("option", { value: c }, c);
+    if (c === t.category) opt.selected = true;
+    catSelect.appendChild(opt);
+  });
+
+  panel.appendChild(el("div", { class: "edit-row" }, titleInput));
+  panel.appendChild(el("div", { class: "edit-row" }, [dateInput, startInput, endInput, catSelect]));
+
+  const actions = el("div", { class: "edit-actions" });
+  actions.appendChild(el("button", {
+    class: "btn btn-ghost",
+    onclick: (ev) => { ev.stopPropagation(); toggleExpand(t.id); }
+  }, "取消"));
+  actions.appendChild(el("button", {
+    class: "btn btn-primary",
+    onclick: (ev) => {
+      ev.stopPropagation();
+      const title = titleInput.value.trim();
+      if (!title) { titleInput.focus(); return; }
+      updateTask(t.id, {
+        title,
+        date: dateInput.value || todayStr(),
+        start_time: startInput.value || null,
+        end_time: endInput.value || null,
+        category: catSelect.value
+      });
+      toggleExpand(t.id, false);
+    }
+  }, "保存"));
+  panel.appendChild(actions);
+  return panel;
+}
+
+function toggleExpand(id, force) {
+  const item = document.querySelector(`.task-item[data-id="${id}"]`);
+  if (!item) return;
+  const open = force === undefined ? !item.classList.contains("expanded") : force;
+  // 关闭其他
+  document.querySelectorAll(".task-item.expanded").forEach(n => {
+    if (n !== item) n.classList.remove("expanded");
+  });
+  item.classList.toggle("expanded", open);
+}
+
+/* ===================== 任务操作（先本地后云端） ===================== */
+function addTask(data) {
+  const t = {
+    id: genId(),
+    user_id: currentUser ? currentUser.id : null,
+    title: data.title,
+    date: data.date || todayStr(),
+    start_time: data.start_time || null,
+    end_time: data.end_time || null,
+    category: data.category || "其他",
+    done: false,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+  tasks.unshift(t);
+  saveLocal();
+  render();
+  if (currentUser && sb) {
+    sb.from("tasks").insert(stripLocal(t)).then(({ error }) => {
+      if (error) showSyncTip("同步失败：" + error.message, "error");
+    });
+  }
+}
+function updateTask(id, patch) {
+  const t = tasks.find(x => x.id === id);
+  if (!t) return;
+  Object.assign(t, patch, { updated_at: new Date().toISOString() });
+  saveLocal();
+  render();
+  if (currentUser && sb) {
+    sb.from("tasks").update(stripLocal(patch)).eq("id", id).eq("user_id", currentUser.id)
+      .then(({ error }) => { if (error) showSyncTip("同步失败：" + error.message, "error"); });
+  }
+}
+function toggleDone(id) {
+  const t = tasks.find(x => x.id === id);
+  if (!t) return;
+  updateTask(id, { done: !t.done });
+}
+function deleteTask(id) {
+  if (!confirm("确定删除这个任务吗？")) return;
+  tasks = tasks.filter(x => x.id !== id);
+  saveLocal();
+  render();
+  if (currentUser && sb) {
+    sb.from("tasks").delete().eq("id", id).eq("user_id", currentUser.id)
+      .then(({ error }) => { if (error) showSyncTip("同步失败：" + error.message, "error"); });
+  }
+}
+/* 去掉仅本地用的字段，再写云端 */
+function stripLocal(obj) {
+  const { user_id, ...rest } = obj; // user_id 由数据库 default auth.uid() 填充
+  return rest;
+}
+
+/* ===================== 云端同步 ===================== */
+function setUser(u) {
+  currentUser = u;
+  const btn = document.getElementById("accountBtnSide");
+  btn.textContent = u ? (u.email || "已登录") : "未登录 · 点击登录";
+  updateSyncTip();
+}
+function showSyncTip(msg, type) {
+  const tip = document.getElementById("syncTip");
+  tip.textContent = msg;
+  tip.className = "sync-tip" + (type ? " " + type : "");
+  tip.classList.remove("hidden");
+}
+function updateSyncTip() {
+  if (currentUser) showSyncTip("已登录：" + (currentUser.email || "") + " · 数据已同步", "ok");
+  else showSyncTip("登录后可多设备同步");
+}
+
+async function pullCloud() {
+  if (!currentUser || !sb) return;
+  showSyncTip("同步中…");
+  try {
+    const { data, error } = await sb.from("tasks").select("*").eq("user_id", currentUser.id);
+    if (error) throw error;
+    const cloud = data || [];
+
+    // 合并：本地没有 user_id 的任务（未登录时创建的）上传到云端
+    const orphans = tasks.filter(t => !t.user_id);
+    for (const t of orphans) {
+      const { error: e2 } = await sb.from("tasks").insert(stripLocal(t));
+      if (!e2) t.user_id = currentUser.id;
+    }
+    // 以云端为准，合并本地（按 id 去重，云端优先）
+    const map = new Map();
+    cloud.forEach(c => map.set(c.id, c));
+    tasks.forEach(t => { if (!map.has(t.id)) map.set(t.id, t); });
+    tasks = Array.from(map.values());
+    saveLocal();
+    render();
+    showSyncTip("同步成功 · " + new Date().toLocaleTimeString(), "ok");
+  } catch (e) {
+    showSyncTip("同步失败：" + (e.message || e), "error");
+  }
+}
+
+/* ===================== 认证 ===================== */
+function openAuthModal() {
+  const modal = document.getElementById("accountModal");
+  modal.hidden = false;
+  if (currentUser) {
+    document.getElementById("authLoggedOut").hidden = true;
+    document.getElementById("authLoggedIn").hidden = false;
+    document.getElementById("loggedInEmail").textContent = "当前账号：" + (currentUser.email || "");
+    document.getElementById("authError2").textContent = "";
+  } else {
+    document.getElementById("authLoggedOut").hidden = false;
+    document.getElementById("authLoggedIn").hidden = true;
+    document.getElementById("authError").textContent = "";
+    document.getElementById("authSuccess").textContent = "";
+  }
+}
+function closeAuthModal() {
+  document.getElementById("accountModal").hidden = true;
+}
+
+async function submitAuth() {
+  const email = document.getElementById("authEmail").value.trim();
+  const password = document.getElementById("authPassword").value;
+  const errEl = document.getElementById("authError");
+  const okEl = document.getElementById("authSuccess");
+  errEl.textContent = ""; okEl.textContent = "";
+  if (!email || !password) { errEl.textContent = "请填写邮箱和密码"; return; }
+  if (!sb) { errEl.textContent = "Supabase 未初始化，请检查配置"; return; }
+
+  const btn = document.getElementById("authSubmitBtn");
+  btn.disabled = true; btn.textContent = "处理中…";
+
+  if (authMode === "signup") {
+    const { data, error } = await sb.auth.signUp({
+      email, password,
+      options: { emailRedirectTo: getSiteUrl() + "/" }
+    });
+    if (error) {
+      errEl.textContent = error.message;
+    } else if (data.session) {
+      // 无需邮箱确认，已自动登录
+      okEl.textContent = "注册成功，已登录";
+      setTimeout(closeAuthModal, 800);
+    } else {
+      okEl.textContent = "注册成功！请前往邮箱点击确认链接，确认后回来登录。";
+    }
+  } else {
+    const { error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) errEl.textContent = error.message;
+    else { setTimeout(closeAuthModal, 400); }
+  }
+  btn.disabled = false;
+  btn.textContent = authMode === "signup" ? "注册" : "登录";
+}
+
+async function logout() {
+  if (!sb) return;
+  await sb.auth.signOut();
+  closeAuthModal();
+}
+
+/* 处理邮箱确认跳转回来的场景：URL 带 #access_token 等哈希 */
+function handleAuthCallback() {
+  if (!sb) return;
+  const hash = location.hash || "";
+  if (hash.includes("access_token") || hash.includes("type=recovery")) {
+    // supabase-js 会自动解析哈希并恢复 session，这里只清理哈希避免重复
+    history.replaceState(null, "", location.pathname + location.search);
+  }
+}
+
+/* ===================== 事件绑定 ===================== */
+function bindEvents() {
+  // 视图切换（侧边栏 + 底部 tab 共用 data-view）
+  document.querySelectorAll("[data-view]").forEach(b => {
+    b.addEventListener("click", () => {
+      currentView = b.dataset.view;
+      closeSidebar();
+      render();
+    });
+  });
+
+  // 菜单（移动端抽屉）
+  document.getElementById("menuBtn").addEventListener("click", openSidebar);
+  document.getElementById("overlay").addEventListener("click", closeSidebar);
+
+  // 账号按钮
+  document.getElementById("accountBtnSide").addEventListener("click", openAuthModal);
+  document.getElementById("accountBtnTop").addEventListener("click", openAuthModal);
+
+  // 刷新
+  document.getElementById("refreshBtn").addEventListener("click", () => {
+    if (currentUser) pullCloud();
+    else showSyncTip("当前为本地模式，登录后可从云端同步", "");
+  });
+
+  // 认证模态
+  document.querySelectorAll(".modal-tab").forEach(t => {
+    t.addEventListener("click", () => {
+      authMode = t.dataset.mode;
+      document.querySelectorAll(".modal-tab").forEach(x => x.classList.toggle("active", x === t));
+      document.getElementById("authSubmitBtn").textContent = authMode === "signup" ? "注册" : "登录";
+      document.getElementById("authError").textContent = "";
+      document.getElementById("authSuccess").textContent = "";
+    });
+  });
+  document.getElementById("authSubmitBtn").addEventListener("click", submitAuth);
+  document.getElementById("authCancelBtn").addEventListener("click", closeAuthModal);
+  document.getElementById("authCloseBtn").addEventListener("click", closeAuthModal);
+  document.getElementById("authLogoutBtn").addEventListener("click", logout);
+  document.getElementById("accountModal").addEventListener("click", (e) => {
+    if (e.target.id === "accountModal") closeAuthModal();
+  });
+
+  // 添加任务
+  const addInput = document.getElementById("addInput");
+  document.getElementById("expandAddBtn").addEventListener("click", () => {
+    const panel = document.getElementById("addPanel");
+    panel.hidden = !panel.hidden;
+    if (!panel.hidden) {
+      document.getElementById("addDate").value = todayStr();
+    }
+  });
+  function submitAdd() {
+    const title = addInput.value.trim();
+    if (!title) { addInput.focus(); return; }
+    addTask({
+      title,
+      date: document.getElementById("addDate").value || todayStr(),
+      start_time: document.getElementById("addStart").value || null,
+      end_time: document.getElementById("addEnd").value || null,
+      category: document.getElementById("addCategory").value || "其他",
+    });
+    addInput.value = "";
+    document.getElementById("addStart").value = "";
+    document.getElementById("addEnd").value = "";
+  }
+  addInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); submitAdd(); }
+  });
+
+  // 回车切换账号提交
+  ["authEmail", "authPassword"].forEach(id => {
+    document.getElementById(id).addEventListener("keydown", (e) => {
+      if (e.key === "Enter") submitAuth();
+    });
+  });
+}
+
+function openSidebar() {
+  document.getElementById("sidebar").classList.add("open");
+  document.getElementById("overlay").classList.add("show");
+}
+function closeSidebar() {
+  document.getElementById("sidebar").classList.remove("open");
+  document.getElementById("overlay").classList.remove("show");
+}
+
+/* ===================== 启动 ===================== */
+function init() {
+  loadLocal();
+  bindEvents();
+
+  // 初始化 Supabase 客户端
+  if (typeof supabase !== "undefined" && SUPABASE_URL && SUPABASE_URL !== "你的Supabase项目URL" && SUPABASE_ANON_KEY && SUPABASE_ANON_KEY !== "你的anon key") {
+    try {
+      sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+      });
+      handleAuthCallback();
+      // 启动时恢复会话
+      sb.auth.getSession().then(({ data }) => {
+        if (data.session) { setUser(data.session.user); pullCloud(); }
+        else { render(); }
+      });
+      // 监听登录/退出
+      sb.auth.onAuthStateChange((event, session) => {
+        if (session) { setUser(session.user); if (event === "SIGNED_IN") pullCloud(); }
+        else { setUser(null); render(); }
+      });
+    } catch (e) {
+      console.error("Supabase init failed", e);
+      showSyncTip("Supabase 初始化失败，请检查配置", "error");
+    }
+  } else {
+    showSyncTip("未配置 Supabase，当前为纯本地模式（数据仅存本机）", "");
+  }
+
+  render();
+
+  // 注册 Service Worker（相对路径）
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("./sw.js").catch(err => {
+        console.error("SW register failed", err);
+      });
+    });
+  }
+}
+
+document.addEventListener("DOMContentLoaded", init);
+</script>
+</body>
+</html>
